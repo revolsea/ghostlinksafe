@@ -1,249 +1,41 @@
-# 🕸️ GhostLinkSafe
+# GhostLinkSafe
 
-> **Decentralized link-based crypto transfer protocol — send funds without wallet addresses.**
+**A local, open-source prototype of link-based transfers.** Try the full claim and refund lifecycle with simulated credits. The preview does not connect to a wallet, contact a blockchain, or move real assets.
 
----
+## Run the preview
 
-## 🌐 Overview
+Requirements: Node.js 24 and npm.
 
-**GhostLinkSafe** is a decentralized Web3 protocol that allows users to send or claim crypto assets **via unique, encrypted links** instead of traditional wallet addresses.
+    npm ci --ignore-scripts
+    npm run dev -- --host 127.0.0.1
 
-Funds are held in **non-custodial smart contracts** until claimed. Each transfer link includes **expiry time, cryptographic proof, and optional notes**, ensuring a secure and frictionless experience.
+Open the localhost URL printed by Vite (normally http://127.0.0.1:5173).
 
----
+1. Create a transfer using some of the sender’s 1,000 demo credits.
+2. Use **Claim demo credits** before expiry. A completed transfer cannot be claimed or refunded twice.
+3. Create another transfer and use **Advance demo clock 1 min** to reach the expiry. Use **Refund demo credits** to return its credits to the sender.
+4. Paste a reference or demo link into **Find transfer** to find it again. Demo data is stored in memory in this tab, not shared with other people or sessions. Reloading resets the demo.
 
-## ✨ Core Features
+## Verification
 
-| Feature | Description |
-|----------|-------------|
-| 🔗 **Link-based transfers** | Send crypto securely via unique claim links |
-| 🔒 **Non-custodial vaults** | Funds are never held by the platform |
-| ⏱️ **Time-locked claims** | Expiration prevents lost or inactive links |
-| 🧾 **Auditable smart contracts** | Transparent, open-source Solidity code |
-| ⚡ **Instant preview mode** | Works on Base and Linea testnets |
-| 🧩 **Extensible modules** | Future: anonymous proofs, multi-token vaults |
+    npm test
+    npm run typecheck
+    npm run build
+    npx playwright install chromium
+    npm run test:browser
 
----
+The browser suite starts the Vite preview on localhost using the build in `dist/`. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` if you already have a compatible Chrome/Chromium executable. GitHub Actions was configured to run these checks on pull requests; no deployment is part of that workflow.
 
-## 🧠 Architecture
+## What is implemented
 
-```
-User → GhostLink UI → Smart Contract (Vault)
-          ↕
-     Link Generator
-          ↕
-     Claim Verifier
-```
+- React/Vite preview with a local ledger, transfer history, and simulated sender and recipient balances.
+- Explicit pending, claimed, expired, and refunded states, with an exact deadline boundary.
+- Unit and browser tests for create, claim, refund, input validation, and session isolation.
 
-- **Frontend:** React + Vite (Glossy UI)
-- **Smart Contracts:** Solidity (Hardhat)
-- **Supported Networks:** Base, Linea (testnets)
-- **Design Language:** Dark bronze & electric aesthetic
+## What is not implemented
 
----
+The Solidity contract is a scaffold with no transfer logic. There is no testnet or mainnet deployment in this milestone. Demo links are local references, not secrets, cryptographic proofs, or payment instructions. Earlier whitepapers and pitch material describe **proposals**, not implemented features.
 
-## 🚀 Quick Start
+Before integrating wallets or moving any assets: define the recipient authorization model, validate expiry and refund invariants on a local chain, commission an independent security review, and verify deployment addresses on a testnet with test assets only. See [Security](SECURITY.md) and [Contributing](CONTRIBUTING.md).
 
-### Frontend
-```bash
-cd frontend
-npm install
-npm run dev
-# visit http://localhost:5173
-```
-
-### Smart Contracts
-```bash
-cd contracts
-npm install
-npx hardhat compile
-npx hardhat test
-```
-
-### Deploy (example)
-```bash
-npx hardhat run scripts/deploy.js --network baseSepolia
-```
-
----
-
-## 🧱 Folder Structure
-
-```
-ghostlinksafe/
-├── frontend/      # React + Vite glossy interface
-├── contracts/     # Solidity smart contracts
-├── docs/          # Whitepaper and notes
-├── assets/        # Logos and visuals
-├── README.md      # This file
-└── LICENSE        # MIT license
-```
-
----
-
-## 🌈 Design Philosophy
-
-- **Speed first** — Blockchain never sleeps, neither should the UI.  
-- **Transparency** — Every step auditable and privacy-respecting.  
-- **Simplicity** — For both advanced and new users.  
-- **Elegance** — Glossy, dark bronze, minimal.
-
-> “Security, anonymity, and beauty — all in one protocol.”
-
----
-
-## 🧩 Roadmap
-
-- [x] UI + Claim/Create mock flow  
-- [x] Smart contract vault demo  
-- [ ] zk-proof integration  
-- [ ] Layer-2 optimization (Base & Linea mainnets)  
-- [ ] DAO governance for link rules  
-- [ ] Multi-token and NFT support  
-
----
-
-## 🤝 Contributing
-
-Pull requests are welcome.  
-For large changes, please open an issue to discuss your idea first.
-
----
-
-## ⚖️ License
-
-Licensed under the **MIT License**.  
-You are free to use, modify, and distribute with attribution.
-
----
-
-## 🌍 Connect
-
-- GitHub: [revolsea](https://github.com/revolsea)
-- Live Preview: Coming soon (Vercel)
-
----
-
-# 🇹🇷 Türkçe
-
-> **Cüzdan adresi bilmeden kripto gönderimi sağlayan bağlantı tabanlı merkeziyetsiz protokol.**
-
----
-
-## 🌐 Genel Bakış
-
-**GhostLinkSafe**, kullanıcıların kripto varlıklarını **cüzdan adresi bilmeden, benzersiz bağlantılar** aracılığıyla göndermesine veya talep etmesine imkân tanıyan bir Web3 protokolüdür.
-
-Fonlar, **emanetsiz (non-custodial)** akıllı sözleşmelerde tutulur ve her bağlantı **süre kilidi, şifreleme ve opsiyonel mesaj** içerir. Böylece güvenli, şeffaf ve pürüzsüz bir deneyim sunulur.
-
----
-
-## ✨ Temel Özellikler
-
-| Özellik | Açıklama |
-|----------|-----------|
-| 🔗 **Bağlantı tabanlı transfer** | Benzersiz bağlantılarla güvenli kripto gönderimi |
-| 🔒 **Emanetsiz kasa** | Fonlar platformda tutulmaz |
-| ⏱️ **Süre kilidi** | Süresi dolan bağlantılar geçersiz olur |
-| 🧾 **Denetlenebilir sözleşme** | Açık kaynak Solidity kodu |
-| ⚡ **Anında önizleme modu** | Base ve Linea testnet desteği |
-| 🧩 **Modüler yapı** | Gelecekte: anonim doğrulama, çoklu token kasası |
-
----
-
-## 🧠 Mimarî
-
-```
-Kullanıcı → GhostLink Arayüzü → Akıllı Sözleşme (Kasa)
-                ↕
-           Bağlantı Üretici
-                ↕
-           Claim Doğrulayıcı
-```
-
-- **Arayüz:** React + Vite (glossy UI)
-- **Sözleşmeler:** Solidity (Hardhat)
-- **Ağlar:** Base ve Linea testnet
-- **Tasarım:** Koyu bronz ve elektrikli parıltı teması
-
----
-
-## 🚀 Hızlı Başlangıç
-
-### Ön Uç (Frontend)
-```bash
-cd frontend
-npm install
-npm run dev
-# http://localhost:5173
-```
-
-### Akıllı Sözleşme
-```bash
-cd contracts
-npm install
-npx hardhat compile
-npx hardhat test
-```
-
-### Dağıtım (örnek)
-```bash
-npx hardhat run scripts/deploy.js --network baseSepolia
-```
-
----
-
-## 🧱 Klasör Yapısı
-
-```
-ghostlinksafe/
-├── frontend/     # React + Vite arayüzü
-├── contracts/    # Solidity akıllı sözleşmeleri
-├── docs/         # Teknik dökümanlar ve whitepaper
-├── assets/       # Logolar ve görseller
-├── README.md     # Bu dosya
-└── LICENSE       # MIT lisansı
-```
-
----
-
-## 🌈 Tasarım Felsefesi
-
-- **Hız öncelikli:** Blockchain uyumaz, arayüz de uyumamalı.  
-- **Şeffaflık:** Tüm işlemler izlenebilir ama gizliliğe saygılı.  
-- **Basitlik:** Kriptoya yeni kullanıcılar için bile anlaşılır.  
-- **Zarafet:** Glossy tasarım diliyle şekillenmiştir.
-
-> “Güvenlik, anonimli̇k ve esteti̇k — tek protokolde.”
-
----
-
-## 🧩 Yol Haritası
-
-- [x] UI ve temel etkileşim  
-- [x] Kasa prototipi  
-- [ ] zk-proof entegrasyonu  
-- [ ] Layer-2 ana ağ dağıtımı  
-- [ ] DAO tabanlı yönetim  
-- [ ] NFT ve çoklu token desteği  
-
----
-
-## 🤝 Katkı
-
-Pull request’ler memnuniyetle kabul edilir.  
-Büyük değişikliklerden önce lütfen bir issue açın.
-
----
-
-## ⚖️ Lisans
-
-Bu proje **MIT Lisansı** ile lisanslanmıştır.  
-Kullanabilir, değiştirebilir ve referans vererek dağıtabilirsiniz.
-
----
-
-## 🌍 İletişim
-
-- GitHub: [revolsea](https://github.com/revolsea)
-- Canlı Önizleme: Vercel üzerinde (yakında)
+Licensed under [MIT](LICENSE).

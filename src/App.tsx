@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { createDemoLedger, parseCredits, readReference, type DemoTransfer } from './demo';
 import { Blueprint, LinkMark } from './Blueprint';
 import { examplePreset, parseExample, type Example } from './examples';
+import { TransferFlow } from './TransferFlow';
 import './app.css';
 
 const repository = 'https://github.com/revolsea/ghostlinksafe';
@@ -30,7 +31,9 @@ export default function App() {
   const [referenceError, setReferenceError] = useState('');
   const amountInput = useRef<HTMLInputElement>(null);
   const referenceInput = useRef<HTMLInputElement>(null);
-  const linkInput = useRef<HTMLInputElement>(null);
+  const localRefInput = useRef<HTMLInputElement>(null);
+  const shareInput = useRef<HTMLInputElement>(null);
+  const [shareFallback, setShareFallback] = useState('');
   const settleHeading = useRef<HTMLHeadingElement>(null);
   const amountErrorId = useId();
   const referenceErrorId = useId();
@@ -56,7 +59,12 @@ export default function App() {
   const held = transfers.filter(t => t.state === 'pending').reduce((total, t) => total + t.amount, 0);
   const page = new URL(window.location.href);
   page.hash = '';
-  const link = current ? page.href + '#demo=' + current.reference : '';
+  const exampleUrl = (example: Example) => {
+    const url = new URL(page.href);
+    url.search = '';
+    url.hash = 'example=' + example;
+    return url.href;
+  };
   const refresh = () => {
     setTransfers(ledger.list());
     setNow(Date.now() + clockOffset.current);
@@ -81,7 +89,7 @@ export default function App() {
       setReferenceError('');
       setAmountError('');
       setRecentExample(null);
-      setAnnouncement('Transfer created. Its demo link is ready.');
+      setAnnouncement('Transfer created. Its local reference is ready.');
     } catch {
       setAnnouncement('The demo could not create a reference. Open the preview on localhost or HTTPS and try again.');
     }
@@ -136,14 +144,19 @@ export default function App() {
     }
   }
 
-  async function copyLink() {
+  async function copy(value: string, kind: 'reference' | 'example') {
     try {
-      await navigator.clipboard.writeText(link);
-      setAnnouncement('Demo link copied. It only works in this tab.');
+      await navigator.clipboard.writeText(value);
+      if (kind === 'example') setShareFallback('');
+      setAnnouncement(kind === 'example' ? 'Example link copied. It opens a fresh demo on any device.' : 'Local reference copied. It only works in this tab.');
     } catch {
-      linkInput.current?.focus();
-      linkInput.current?.select();
-      setAnnouncement('Copy the selected link manually. It only works in this tab.');
+      if (kind === 'example') setShareFallback(value);
+      requestAnimationFrame(() => {
+        const input = kind === 'example' ? shareInput.current : localRefInput.current;
+        input?.focus();
+        input?.select();
+      });
+      setAnnouncement(kind === 'example' ? 'Select and copy the example link manually.' : 'Select and copy the local reference manually.');
     }
   }
 
@@ -178,17 +191,23 @@ export default function App() {
               <h2 id="preview-title">Transfer playground</h2>
               <p className="muted">100% simulated. Transfer references stay in this tab.</p>
             </div>
-            <dl role="region" aria-label="Simulated balances" className="balances">
-              <div><dt>Available</dt><dd>{format.format(balance)}</dd></div>
-              <div><dt>Held</dt><dd>{format.format(held)}</dd></div>
-              <div><dt>Claimed</dt><dd>{format.format(claimed)}</dd></div>
-            </dl>
           </div>
+          <TransferFlow available={balance} held={held} claimed={claimed} transfer={current} />
           <div className="examples" id="examples">
             <strong>Guided examples</strong>
             <button className="secondary" type="button" data-suggested={suggested === 'claim'} onClick={() => loadExample('claim')}>Load claim example</button>
             <button className="secondary" type="button" data-suggested={suggested === 'refund'} onClick={() => loadExample('refund')}>Load refund example</button>
-            <a href="#how-it-works">How examples work</a>
+            <details className="share-example">
+              <summary>Share example</summary>
+              <div className="share-panel">
+                <p className="hint">These links open a fresh simulation without any transfer or balance data.</p>
+                <div className="actions">
+                  <button className="secondary" type="button" onClick={() => void copy(exampleUrl('claim'), 'example')}>Copy claim example link</button>
+                  <button className="secondary" type="button" onClick={() => void copy(exampleUrl('refund'), 'example')}>Copy refund example link</button>
+                </div>
+                {shareFallback && <div><label htmlFor="share-url">Example link</label><input id="share-url" ref={shareInput} value={shareFallback} readOnly /></div>}
+              </div>
+            </details>
           </div>
           <div className="grid">
             <form className="card" aria-labelledby="create-title" onSubmit={create} noValidate>
@@ -237,11 +256,12 @@ export default function App() {
                   {recentExample === 'refund' && current.state === 'pending' && now < current.expiresAt && (
                     <a className="hint" href="#history-title">Skip the wait using the demo clock</a>
                   )}
-                  <label htmlFor="demo-link">Demo link</label>
+                  <label htmlFor="local-reference">Local reference</label>
                   <div className="field-row">
-                    <input id="demo-link" ref={linkInput} value={link} readOnly />
-                    <button className="secondary" type="button" onClick={copyLink}>Copy link</button>
+                    <input id="local-reference" ref={localRefInput} value={current.reference} readOnly aria-describedby="local-help" />
+                    <button className="secondary" type="button" onClick={() => void copy(current.reference, 'reference')}>Copy local reference</button>
                   </div>
+                  <p id="local-help" className="hint">This reference only finds this transfer in the current tab.</p>
                   {current.state === 'pending' && (
                     <div className="actions">
                       <button type="button" className="primary" onClick={() => settle(now < current.expiresAt ? 'claim' : 'refund')}>
@@ -250,7 +270,7 @@ export default function App() {
                     </div>
                   )}
                 </div>
-              ) : <p className="hint empty">Create a transfer or load an example to see its link, deadline, and next action.</p>}
+              ) : <p className="hint empty">Create a transfer or load an example to see its local reference, deadline, and next action.</p>}
             </div>
           </div>
           <p className="announcement" role="status">{announcement}</p>

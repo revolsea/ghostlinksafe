@@ -11,7 +11,7 @@
 1. Load a guided example or create a transfer with part of the sender’s 1,000 demo credits.
 2. Claim the credits before the deadline. The same transfer cannot settle twice.
 3. To test a refund, load a fresh transfer and advance the demo clock. At or after the deadline, refund returns the held credits to the sender.
-4. The history and three balances show exactly what changed. Transfer references work only in the current tab. Reloading resets the ledger. Public example links contain only the example name.
+4. The sender, held demo credits, and recipient balances trace each movement. **Copy local reference** finds a transfer only in the current tab. **Share example** opens a fresh claim or refund exercise on another device without sharing any balance or transfer. Reloading resets the ledger.
 
 ## Run and verify locally
 

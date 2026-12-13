@@ -1,74 +1,297 @@
-import React, { useEffect } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { createDemoLedger, parseCredits, readReference, type DemoTransfer } from './demo';
+import { Blueprint, LinkMark } from './Blueprint';
+import { examplePreset, parseExample, type Example } from './examples';
+import './app.css';
 
-function useScrollProgress(id: string){
-  useEffect(()=>{
-    const el = document.getElementById(id);
-    if(!el) return;
-    const onScroll = () => {
-      const max = document.documentElement.scrollHeight - window.innerHeight;
-      const p = max > 0 ? window.scrollY / max : 0;
-      (el as HTMLDivElement).style.transform = `scaleX(${p})`;
+const repository = 'https://github.com/revolsea/ghostlinksafe';
+const format = new Intl.NumberFormat('en');
+const makeReference = () => 'demo-' + crypto.randomUUID();
+
+function labelFor(transfer: DemoTransfer, now: number) {
+  if (transfer.state === 'claimed') return 'Claimed';
+  if (transfer.state === 'refunded') return 'Refunded';
+  return now >= transfer.expiresAt ? 'Expired · refund available' : 'Awaiting claim';
+}
+
+export default function App() {
+  const clockOffset = useRef(0);
+  const [ledger] = useState(() => createDemoLedger(() => Date.now() + clockOffset.current, makeReference));
+  const [now, setNow] = useState(Date.now);
+  const [transfers, setTransfers] = useState<DemoTransfer[]>([]);
+  const [amount, setAmount] = useState('25');
+  const [duration, setDuration] = useState(30);
+  const [reference, setReference] = useState('');
+  const [selected, setSelected] = useState('');
+  const [announcement, setAnnouncement] = useState('');
+  const [suggested, setSuggested] = useState(() => parseExample(window.location.hash));
+  const [recentExample, setRecentExample] = useState<Example | null>(null);
+  const [amountError, setAmountError] = useState('');
+  const [referenceError, setReferenceError] = useState('');
+  const amountInput = useRef<HTMLInputElement>(null);
+  const referenceInput = useRef<HTMLInputElement>(null);
+  const linkInput = useRef<HTMLInputElement>(null);
+  const settleHeading = useRef<HTMLHeadingElement>(null);
+  const amountErrorId = useId();
+  const referenceErrorId = useId();
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now() + clockOffset.current), 1000);
+    const onHash = () => {
+      const example = parseExample(window.location.hash);
+      setSuggested(example);
+      if (example) document.getElementById('examples')?.scrollIntoView({ block: 'center' });
     };
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  },[id]);
-}
+    if (parseExample(window.location.hash)) onHash();
+    window.addEventListener('hashchange', onHash);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('hashchange', onHash);
+    };
+  }, []);
 
-function Styles(){
-  const css = `
-  :root{--bg-a:#0b0b0c;--bg-c:#101014;--text:#fff;--muted:#ffffffbf;--muted2:#ffffff99;--border:#ffffff1f;--glass:#ffffff14;--bronze:#dd8448}
-  *{box-sizing:border-box}html,body{margin:0;padding:0;background:linear-gradient(135deg,var(--bg-a),var(--bg-c));color:var(--text);font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Inter,Helvetica,Arial}
-  a{color:#f7c66a}
-  .container{max-width:1120px;margin:0 auto;padding:0 16px}
-  .progress{position:fixed;top:0;left:0;right:0;z-index:60;pointer-events:none}
-  .progress .bar{height:5px;transform-origin:left;background:linear-gradient(90deg,#b5835a,#d69c3d,#f59e0b,#a3e635);transform:scaleX(0)}
-  .topbar{position:sticky;top:0;z-index:40;background:#ffffff0d;backdrop-filter:blur(14px);border-bottom:1px solid var(--border)}
-  .row{display:flex;align-items:center;justify-content:space-between;padding:12px 0}
-  .brand{display:flex;align-items:center;gap:12px}
-  .brand-dot{width:36px;height:36px;border-radius:14px;background:linear-gradient(135deg,#ac874d,#f59e0b,#a3e635);box-shadow:0 0 24px #ac874d73}
-  .btn{border:none;border-radius:14px;padding:12px 18px;font-weight:600;color:#fff;background:linear-gradient(90deg,#ac874d,#f59e0b,#a3e635);cursor:pointer}
-  .hero{padding:44px 0}
-  .grid{display:grid;gap:24px}
-  .card{background:var(--glass);border:1px solid var(--border);border-radius:18px;padding:18px}
-  .badge{display:inline-flex;align-items:center;gap:8px;border:1px solid #ffffff33;background:#ffffff14;padding:6px 12px;border-radius:999px;font-size:12px}
-  .h1{font-weight:900;line-height:1.05;font-size:clamp(32px,4vw,64px);letter-spacing:-0.02em}
-  `;
-  return <style dangerouslySetInnerHTML={{__html:css}}/>;
-}
+  const current = transfers.find(transfer => transfer.reference === selected);
+  const balance = ledger.balance();
+  const claimed = transfers.filter(t => t.state === 'claimed').reduce((total, t) => total + t.amount, 0);
+  const held = transfers.filter(t => t.state === 'pending').reduce((total, t) => total + t.amount, 0);
+  const page = new URL(window.location.href);
+  page.hash = '';
+  const link = current ? page.href + '#demo=' + current.reference : '';
+  const refresh = () => {
+    setTransfers(ledger.list());
+    setNow(Date.now() + clockOffset.current);
+  };
+  const focusAfterRender = (node: HTMLElement | null) => requestAnimationFrame(() => node?.focus());
 
-export default function App(){
-  useScrollProgress("progress");
+  function create(event: FormEvent) {
+    event.preventDefault();
+    setAnnouncement('');
+    const credits = parseCredits(amount);
+    if (credits === null || credits > balance) {
+      setAmountError(balance === 0 ? 'No demo credits remaining. Refund an expired transfer or restart the demo.' :
+        'Enter a whole amount from 1 to ' + format.format(balance) + ' credits.');
+      focusAfterRender(amountInput.current);
+      return;
+    }
+    try {
+      const transfer = ledger.create(credits, duration);
+      refresh();
+      setSelected(transfer.reference);
+      setReference(transfer.reference);
+      setReferenceError('');
+      setAmountError('');
+      setRecentExample(null);
+      setAnnouncement('Transfer created. Its demo link is ready.');
+    } catch {
+      setAnnouncement('The demo could not create a reference. Open the preview on localhost or HTTPS and try again.');
+    }
+  }
+
+  function loadExample(example: Example) {
+    const preset = examplePreset(example);
+    if (preset.amount > ledger.balance()) {
+      setAnnouncement('Not enough available demo credits for this example. Reload to start over.');
+      return;
+    }
+    try {
+      const transfer = ledger.create(preset.amount, preset.duration);
+      refresh();
+      setSelected(transfer.reference);
+      setReference(transfer.reference);
+      setReferenceError('');
+      setRecentExample(example);
+      setAnnouncement(example === 'claim'
+        ? 'Claim example ready. Claim the demo credits before the deadline.'
+        : 'Refund example ready. Advance the demo clock one minute, then refund.');
+      focusAfterRender(settleHeading.current);
+    } catch {
+      setAnnouncement('Could not load the demo. Use localhost or HTTPS and try again.');
+    }
+  }
+
+  function findTransfer(event: FormEvent) {
+    event.preventDefault();
+    setAnnouncement('');
+    const found = readReference(reference, page.href);
+    if (!found || !transfers.some(t => t.reference === found)) {
+      setReferenceError('Use a link or reference created in this tab. Reloading starts a new demo.');
+      focusAfterRender(referenceInput.current);
+      return;
+    }
+    setSelected(found);
+    if (found !== selected) setRecentExample(null);
+    setReferenceError('');
+    setAnnouncement('Demo transfer loaded.');
+  }
+
+  function settle(mode: 'claim' | 'refund') {
+    if (!current) return;
+    try {
+      const transfer = ledger[mode](current.reference);
+      refresh();
+      setAnnouncement(format.format(transfer.amount) + (mode === 'claim' ? ' credits claimed by the demo recipient.' : ' credits returned to the demo sender.'));
+    } catch (error) {
+      refresh();
+      setAnnouncement(error instanceof Error ? error.message : 'The demo transfer could not be updated.');
+    }
+  }
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(link);
+      setAnnouncement('Demo link copied. It only works in this tab.');
+    } catch {
+      linkInput.current?.focus();
+      linkInput.current?.select();
+      setAnnouncement('Copy the selected link manually. It only works in this tab.');
+    }
+  }
+
   return (
-    <div>
-      <div className="progress"><div id="progress" className="bar" /></div>
-      <Styles />
-      <div className="topbar">
+    <>
+      <a className="skip-link" href="#preview">Skip to preview</a>
+      <header className="topbar">
         <div className="container row">
-          <div className="brand">
-            <div className="brand-dot" />
-            <div style={{fontWeight:700}}>GhostLinkSafe</div>
-          </div>
-          <button className="btn" onClick={()=>alert("Preview only")}>Connect Wallet (Preview)</button>
+          <a className="brand" href="#top"><span className="brand-dot"><LinkMark size={22} /></span>GhostLinkSafe</a>
+          <nav className="nav" aria-label="Main navigation">
+            <a className="nav-link" href="#how-it-works">How it works</a>
+            <a className="source" href={repository}>GitHub <span aria-hidden="true">↗</span></a>
+          </nav>
         </div>
-      </div>
-      <section className="hero">
-        <div className="container grid">
+      </header>
+      <main id="top" className="container">
+        <section className="hero" aria-labelledby="title">
           <div>
-            <div className="badge">GhostLinkSafe</div>
-            <h1 className="h1">Link-based <span style={{background:"linear-gradient(90deg,#f7e3a6,#f4c27c,#c5f36a)",WebkitBackgroundClip:"text",backgroundClip:"text",color:"transparent"}}>instant transfers</span></h1>
-            <p style={{color:"var(--muted)",maxWidth:640}}>Non-custodial link claims with expiry. Fully client-side preview, no external dependencies.</p>
-          </div>
-          <div className="card">
-            <div style={{color:"var(--muted)",fontWeight:600,marginBottom:12}}>Demo Dashboard</div>
-            <div style={{display:'grid',gap:12,gridTemplateColumns:'repeat(3,1fr)'}}>
-              <div className="card" style={{padding:12}}><div style={{fontSize:13,color:"var(--muted2)"}}>Tx/sec</div><div style={{fontSize:24,fontWeight:800}}>1,248</div></div>
-              <div className="card" style={{padding:12}}><div style={{fontSize:13,color:"var(--muted2)"}}>Latency</div><div style={{fontSize:24,fontWeight:800}}>~0.4s</div></div>
-              <div className="card" style={{padding:12}}><div style={{fontSize:13,color:"var(--muted2)"}}>Users</div><div style={{fontSize:24,fontWeight:800}}>12.4k</div></div>
+            <h1 id="title">A link with<br /> a <span>deadline.</span></h1>
+            <p>Explore how a transfer is claimed or refunded. <strong>No wallet. No real funds.</strong></p>
+            <div className="hero-actions">
+              <a className="button primary" href="#preview">Try the demo <span aria-hidden="true">↘</span></a>
+              <a className="text-link" href={repository}>Read the code <span aria-hidden="true">↗</span></a>
             </div>
           </div>
-        </div>
-      </section>
-    </div>
+          <Blueprint />
+        </section>
+
+        <section className="preview" id="preview" aria-labelledby="preview-title">
+          <div className="row wrap section-heading">
+            <div>
+              <h2 id="preview-title">Transfer playground</h2>
+              <p className="muted">100% simulated. Transfer references stay in this tab.</p>
+            </div>
+            <dl role="region" aria-label="Simulated balances" className="balances">
+              <div><dt>Available</dt><dd>{format.format(balance)}</dd></div>
+              <div><dt>Held</dt><dd>{format.format(held)}</dd></div>
+              <div><dt>Claimed</dt><dd>{format.format(claimed)}</dd></div>
+            </dl>
+          </div>
+          <div className="examples" id="examples">
+            <strong>Guided examples</strong>
+            <button className="secondary" type="button" data-suggested={suggested === 'claim'} onClick={() => loadExample('claim')}>Load claim example</button>
+            <button className="secondary" type="button" data-suggested={suggested === 'refund'} onClick={() => loadExample('refund')}>Load refund example</button>
+            <a href="#how-it-works">How examples work</a>
+          </div>
+          <div className="grid">
+            <form className="card" aria-labelledby="create-title" onSubmit={create} noValidate>
+              <p className="step" aria-hidden="true">01</p>
+              <h3 id="create-title">Create a transfer</h3>
+              <label htmlFor="amount">Amount in demo credits (required)</label>
+              <input id="amount" name="amount" ref={amountInput} inputMode="numeric" maxLength={12} required value={amount}
+                aria-invalid={Boolean(amountError)} aria-describedby={amountError ? amountErrorId : 'amount-hint'}
+                onChange={event => { setAmount(event.target.value); setAmountError(''); }} />
+              <p className={amountError ? 'error' : 'hint'} id={amountError ? amountErrorId : 'amount-hint'}>{amountError || 'Use whole credits from the sender balance.'}</p>
+              <fieldset>
+                <legend>Expires in</legend>
+                <div className="duration">
+                  {[30, 60, 300].map(seconds => (
+                    <label key={seconds}>
+                      <input type="radio" name="duration" value={seconds} checked={duration === seconds} onChange={() => setDuration(seconds)} />
+                      {seconds === 30 ? '30 sec' : seconds === 60 ? '1 min' : '5 min'}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <button type="submit" className="primary">Create demo transfer</button>
+            </form>
+
+            <div className="card">
+              <form aria-labelledby="claim-title" onSubmit={findTransfer} noValidate>
+                <p className="step" aria-hidden="true">02</p>
+                <h3 id="claim-title" ref={settleHeading} tabIndex={-1}>Claim or refund</h3>
+                <label htmlFor="reference">Demo reference or link (required)</label>
+                <div className="field-row">
+                  <input id="reference" name="reference" ref={referenceInput} required value={reference}
+                    autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={500}
+                    aria-invalid={Boolean(referenceError)} aria-describedby={referenceError ? referenceErrorId : undefined}
+                    onChange={event => { setReference(event.target.value); setReferenceError(''); }} />
+                  <button type="submit" className="secondary">Find transfer</button>
+                </div>
+                {referenceError && <p id={referenceErrorId} className="error">{referenceError}</p>}
+              </form>
+              {current ? (
+                <div className="detail">
+                  <div className="row detail-header">
+                    <strong>{format.format(current.amount)} credits</strong>
+                    <span className={'state ' + current.state}>{labelFor(current, now)}</span>
+                  </div>
+                  {current.state === 'pending' && now < current.expiresAt && <p className="hint">Time remaining: {Math.ceil((current.expiresAt - now) / 1000)} sec</p>}
+                  {recentExample === 'refund' && current.state === 'pending' && now < current.expiresAt && (
+                    <a className="hint" href="#history-title">Skip the wait using the demo clock</a>
+                  )}
+                  <label htmlFor="demo-link">Demo link</label>
+                  <div className="field-row">
+                    <input id="demo-link" ref={linkInput} value={link} readOnly />
+                    <button className="secondary" type="button" onClick={copyLink}>Copy link</button>
+                  </div>
+                  {current.state === 'pending' && (
+                    <div className="actions">
+                      <button type="button" className="primary" onClick={() => settle(now < current.expiresAt ? 'claim' : 'refund')}>
+                        {now < current.expiresAt ? 'Claim demo credits' : 'Refund demo credits'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : <p className="hint empty">Create a transfer or load an example to see its link, deadline, and next action.</p>}
+            </div>
+          </div>
+          <p className="announcement" role="status">{announcement}</p>
+        </section>
+
+        <section className="history" aria-labelledby="history-title">
+          <div className="row wrap history-heading">
+            <div><h2 id="history-title">Transfer history</h2><p className="hint">Use the demo clock to try refunds without waiting.</p></div>
+            <button className="secondary" type="button" onClick={() => {
+              clockOffset.current += 60000;
+              refresh();
+              setAnnouncement('Demo clock advanced one minute.');
+            }}>Advance demo clock 1 min</button>
+          </div>
+          {transfers.length === 0 ? <p className="hint empty">No transfers in this session.</p> : (
+            <ul className="transfer-list">
+              {transfers.map(transfer => (
+                <li key={transfer.reference} className="row wrap">
+                  <div><strong>{format.format(transfer.amount)} credits</strong><p className="hint">{labelFor(transfer, now)}</p></div>
+                  <button className="secondary" type="button"
+                    aria-label={'Load transfer ' + transfer.reference + ' for ' + transfer.amount + ' credits'}
+                    onClick={() => { setSelected(transfer.reference); setReference(transfer.reference); setReferenceError(''); setRecentExample(null); setAnnouncement('Demo transfer loaded.'); focusAfterRender(referenceInput.current); }}>Load transfer</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section className="how" id="how-it-works" aria-labelledby="how-title">
+          <div>
+            <h2 id="how-title">How it works</h2>
+            <p className="muted">One deadline, two ways to settle. No account or network setup.</p>
+          </div>
+          <ol className="rule-list">
+            <li><span>01</span><div><strong>Create.</strong> Demo credits move from Available to Held.</div></li>
+            <li><span>02</span><div><strong>Claim.</strong> Before the deadline, the simulated recipient can claim them once.</div></li>
+            <li><span>03</span><div><strong>Refund.</strong> At or after the deadline, the sender can get them back instead. Use the demo clock to skip the wait.</div></li>
+            <li><span>04</span><div><strong>Share the exercise, not a transfer.</strong> <a href="#example=claim">Claim example</a> · <a href="#example=refund">Refund example</a>. Example links only highlight a preset. Reloading resets this tab.</div></li>
+          </ol>
+        </section>
+        <footer className="row wrap muted"><span>GhostLinkSafe · Open source under the <a href={repository + '/blob/main/LICENSE'}>MIT License</a>.</span><span>No wallet required. No real funds. 100% simulated.</span></footer>
+      </main>
+    </>
   );
 }

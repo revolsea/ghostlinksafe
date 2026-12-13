@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { createDemoLedger, parseCredits, readReference, type DemoTransfer } from './demo';
+import { Blueprint, LinkMark } from './Blueprint';
+import { examplePreset, parseExample, type Example } from './examples';
 import './app.css';
 
 const repository = 'https://github.com/revolsea/ghostlinksafe';
@@ -22,22 +24,36 @@ export default function App() {
   const [reference, setReference] = useState('');
   const [selected, setSelected] = useState('');
   const [announcement, setAnnouncement] = useState('');
+  const [suggested, setSuggested] = useState(() => parseExample(window.location.hash));
+  const [recentExample, setRecentExample] = useState<Example | null>(null);
   const [amountError, setAmountError] = useState('');
   const [referenceError, setReferenceError] = useState('');
   const amountInput = useRef<HTMLInputElement>(null);
   const referenceInput = useRef<HTMLInputElement>(null);
   const linkInput = useRef<HTMLInputElement>(null);
+  const settleHeading = useRef<HTMLHeadingElement>(null);
   const amountErrorId = useId();
   const referenceErrorId = useId();
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(Date.now() + clockOffset.current), 1000);
-    return () => window.clearInterval(interval);
+    const onHash = () => {
+      const example = parseExample(window.location.hash);
+      setSuggested(example);
+      if (example) document.getElementById('examples')?.scrollIntoView({ block: 'center' });
+    };
+    if (parseExample(window.location.hash)) onHash();
+    window.addEventListener('hashchange', onHash);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('hashchange', onHash);
+    };
   }, []);
 
   const current = transfers.find(transfer => transfer.reference === selected);
   const balance = ledger.balance();
   const claimed = transfers.filter(t => t.state === 'claimed').reduce((total, t) => total + t.amount, 0);
+  const held = transfers.filter(t => t.state === 'pending').reduce((total, t) => total + t.amount, 0);
   const page = new URL(window.location.href);
   page.hash = '';
   const link = current ? page.href + '#demo=' + current.reference : '';
@@ -45,7 +61,7 @@ export default function App() {
     setTransfers(ledger.list());
     setNow(Date.now() + clockOffset.current);
   };
-  const focusAfterRender = (node: HTMLInputElement | null) => requestAnimationFrame(() => node?.focus());
+  const focusAfterRender = (node: HTMLElement | null) => requestAnimationFrame(() => node?.focus());
 
   function create(event: FormEvent) {
     event.preventDefault();
@@ -64,9 +80,32 @@ export default function App() {
       setReference(transfer.reference);
       setReferenceError('');
       setAmountError('');
+      setRecentExample(null);
       setAnnouncement('Transfer created. Its demo link is ready.');
     } catch {
       setAnnouncement('The demo could not create a reference. Open the preview on localhost or HTTPS and try again.');
+    }
+  }
+
+  function loadExample(example: Example) {
+    const preset = examplePreset(example);
+    if (preset.amount > ledger.balance()) {
+      setAnnouncement('Not enough available demo credits for this example. Reload to start over.');
+      return;
+    }
+    try {
+      const transfer = ledger.create(preset.amount, preset.duration);
+      refresh();
+      setSelected(transfer.reference);
+      setReference(transfer.reference);
+      setReferenceError('');
+      setRecentExample(example);
+      setAnnouncement(example === 'claim'
+        ? 'Claim example ready. Claim the demo credits before the deadline.'
+        : 'Refund example ready. Advance the demo clock one minute, then refund.');
+      focusAfterRender(settleHeading.current);
+    } catch {
+      setAnnouncement('Could not load the demo. Use localhost or HTTPS and try again.');
     }
   }
 
@@ -80,6 +119,7 @@ export default function App() {
       return;
     }
     setSelected(found);
+    if (found !== selected) setRecentExample(null);
     setReferenceError('');
     setAnnouncement('Demo transfer loaded.');
   }
@@ -112,26 +152,44 @@ export default function App() {
       <a className="skip-link" href="#preview">Skip to preview</a>
       <header className="topbar">
         <div className="container row">
-          <a className="brand" href="#top"><span className="brand-dot" aria-hidden="true" />GhostLinkSafe</a>
-          <a className="source" href={repository}>View source <span aria-hidden="true">↗</span></a>
+          <a className="brand" href="#top"><span className="brand-dot"><LinkMark size={22} /></span>GhostLinkSafe</a>
+          <nav className="nav" aria-label="Main navigation">
+            <a className="nav-link" href="#how-it-works">How it works</a>
+            <a className="source" href={repository}>GitHub <span aria-hidden="true">↗</span></a>
+          </nav>
         </div>
       </header>
       <main id="top" className="container">
         <section className="hero" aria-labelledby="title">
           <div>
-            <p className="badge">Local prototype · No real funds</p>
-            <h1 id="title">Link-based <span>transfers.</span></h1>
-            <p>Explore how a transfer can be claimed before it expires, or refunded to the sender after the deadline.</p>
+            <h1 id="title">A link with<br /> a <span>deadline.</span></h1>
+            <p>Explore how a transfer is claimed or refunded. <strong>No wallet. No real funds.</strong></p>
+            <div className="hero-actions">
+              <a className="button primary" href="#preview">Try the demo <span aria-hidden="true">↘</span></a>
+              <a className="text-link" href={repository}>Read the code <span aria-hidden="true">↗</span></a>
+            </div>
           </div>
-          <dl className="balances" aria-label="Simulated balances">
-            <div><dt>Sender available</dt><dd>{format.format(balance)} <small>credits</small></dd></div>
-            <div><dt>Recipient claimed</dt><dd>{format.format(claimed)} <small>credits</small></dd></div>
-          </dl>
+          <Blueprint />
         </section>
 
         <section className="preview" id="preview" aria-labelledby="preview-title">
-          <h2 id="preview-title">Try the transfer lifecycle</h2>
-          <p className="muted">No wallet, network, or keys. References work in this tab only; reloading clears the simulation.</p>
+          <div className="row wrap section-heading">
+            <div>
+              <h2 id="preview-title">Transfer playground</h2>
+              <p className="muted">100% simulated. Transfer references stay in this tab.</p>
+            </div>
+            <dl role="region" aria-label="Simulated balances" className="balances">
+              <div><dt>Available</dt><dd>{format.format(balance)}</dd></div>
+              <div><dt>Held</dt><dd>{format.format(held)}</dd></div>
+              <div><dt>Claimed</dt><dd>{format.format(claimed)}</dd></div>
+            </dl>
+          </div>
+          <div className="examples" id="examples">
+            <strong>Guided examples</strong>
+            <button className="secondary" type="button" data-suggested={suggested === 'claim'} onClick={() => loadExample('claim')}>Load claim example</button>
+            <button className="secondary" type="button" data-suggested={suggested === 'refund'} onClick={() => loadExample('refund')}>Load refund example</button>
+            <a href="#how-it-works">How examples work</a>
+          </div>
           <div className="grid">
             <form className="card" aria-labelledby="create-title" onSubmit={create} noValidate>
               <p className="step" aria-hidden="true">01</p>
@@ -158,7 +216,7 @@ export default function App() {
             <div className="card">
               <form aria-labelledby="claim-title" onSubmit={findTransfer} noValidate>
                 <p className="step" aria-hidden="true">02</p>
-                <h3 id="claim-title">Claim or refund</h3>
+                <h3 id="claim-title" ref={settleHeading} tabIndex={-1}>Claim or refund</h3>
                 <label htmlFor="reference">Demo reference or link (required)</label>
                 <div className="field-row">
                   <input id="reference" name="reference" ref={referenceInput} required value={reference}
@@ -173,9 +231,12 @@ export default function App() {
                 <div className="detail">
                   <div className="row detail-header">
                     <strong>{format.format(current.amount)} credits</strong>
-                    <span className="state">{labelFor(current, now)}</span>
+                    <span className={'state ' + current.state}>{labelFor(current, now)}</span>
                   </div>
                   {current.state === 'pending' && now < current.expiresAt && <p className="hint">Time remaining: {Math.ceil((current.expiresAt - now) / 1000)} sec</p>}
+                  {recentExample === 'refund' && current.state === 'pending' && now < current.expiresAt && (
+                    <a className="hint" href="#history-title">Skip the wait using the demo clock</a>
+                  )}
                   <label htmlFor="demo-link">Demo link</label>
                   <div className="field-row">
                     <input id="demo-link" ref={linkInput} value={link} readOnly />
@@ -189,14 +250,14 @@ export default function App() {
                     </div>
                   )}
                 </div>
-              ) : <p className="hint empty">Create a demo transfer to see its link, deadline, and available actions.</p>}
+              ) : <p className="hint empty">Create a transfer or load an example to see its link, deadline, and next action.</p>}
             </div>
           </div>
           <p className="announcement" role="status">{announcement}</p>
         </section>
 
-        <section className="card history" aria-labelledby="history-title">
-          <div className="row wrap">
+        <section className="history" aria-labelledby="history-title">
+          <div className="row wrap history-heading">
             <div><h2 id="history-title">Transfer history</h2><p className="hint">Use the demo clock to try refunds without waiting.</p></div>
             <button className="secondary" type="button" onClick={() => {
               clockOffset.current += 60000;
@@ -211,13 +272,25 @@ export default function App() {
                   <div><strong>{format.format(transfer.amount)} credits</strong><p className="hint">{labelFor(transfer, now)}</p></div>
                   <button className="secondary" type="button"
                     aria-label={'Load transfer ' + transfer.reference + ' for ' + transfer.amount + ' credits'}
-                    onClick={() => { setSelected(transfer.reference); setReference(transfer.reference); setReferenceError(''); setAnnouncement('Demo transfer loaded.'); focusAfterRender(referenceInput.current); }}>Load transfer</button>
+                    onClick={() => { setSelected(transfer.reference); setReference(transfer.reference); setReferenceError(''); setRecentExample(null); setAnnouncement('Demo transfer loaded.'); focusAfterRender(referenceInput.current); }}>Load transfer</button>
                 </li>
               ))}
             </ul>
           )}
         </section>
-        <footer className="muted">GhostLinkSafe is an open-source prototype. The preview does not move real assets.</footer>
+        <section className="how" id="how-it-works" aria-labelledby="how-title">
+          <div>
+            <h2 id="how-title">How it works</h2>
+            <p className="muted">One deadline, two ways to settle. No account or network setup.</p>
+          </div>
+          <ol className="rule-list">
+            <li><span>01</span><div><strong>Create.</strong> Demo credits move from Available to Held.</div></li>
+            <li><span>02</span><div><strong>Claim.</strong> Before the deadline, the simulated recipient can claim them once.</div></li>
+            <li><span>03</span><div><strong>Refund.</strong> At or after the deadline, the sender can get them back instead. Use the demo clock to skip the wait.</div></li>
+            <li><span>04</span><div><strong>Share the exercise, not a transfer.</strong> <a href="#example=claim">Claim example</a> · <a href="#example=refund">Refund example</a>. Example links only highlight a preset. Reloading resets this tab.</div></li>
+          </ol>
+        </section>
+        <footer className="row wrap muted"><span>GhostLinkSafe · Open source under the <a href={repository + '/blob/main/LICENSE'}>MIT License</a>.</span><span>No wallet required. No real funds. 100% simulated.</span></footer>
       </main>
     </>
   );
